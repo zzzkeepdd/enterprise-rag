@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+release-v2/
+release-v3/
+release-v4/
+release-build/
+*.exe
+*.zip
+.env
+.handover-complete
+.harness_state.json
+diag.js
+test-kb.js

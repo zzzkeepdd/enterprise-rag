@@ -1,0 +1,110 @@
+星辰科技有限公司 软件开发规范文档（V3.2）
+==========================================
+
+一、总则
+------
+1.1 本规范适用于星辰科技有限公司技术研发部全体开发人员，包括前端开发、后端开发、移动端开发、测试开发及DevOps工程师。
+1.2 本规范的目标：统一团队开发标准，提升代码质量和可维护性，降低线上故障率，保障项目交付效率。
+1.3 版本历史：V1.0（2020年3月）→ V2.0（2022年6月）→ V3.0（2024年1月）→ V3.2（2026年3月）。
+
+二、技术栈标准
+------------
+2.1 后端技术栈：
+    - 主语言：Java 17（LTS版本）、Python 3.11
+    - Web框架：Spring Boot 3.2 + Spring Cloud 2023、FastAPI 0.110
+    - 数据库：MySQL 8.0（主库）、PostgreSQL 15（分析库）、Redis 7.2（缓存）、MongoDB 7.0（文档存储）
+    - 消息队列：Apache Kafka 3.7
+    - 搜索引擎：Elasticsearch 8.12
+    - 容器化：Docker 24 + Kubernetes 1.29
+2.2 前端技术栈：
+    - 主框架：React 18.2 + TypeScript 5.4
+    - 状态管理：Zustand
+    - UI组件库：Ant Design 5.15
+    - 构建工具：Vite 5.2
+    - 移动端：React Native 0.73
+2.3 开发工具：
+    - IDE：IntelliJ IDEA（后端）、VS Code（前端）
+    - 版本控制：GitLab（自建，git.xingchen-tech.com）
+    - CI/CD：GitLab CI + ArgoCD
+    - API文档：Swagger/OpenAPI 3.0
+    - 项目管理：Jira + Confluence
+
+三、代码规范
+---------
+3.1 命名规范：
+    - Java类名：大驼峰（PascalCase），如 UserService、OrderController
+    - Java方法名/变量名：小驼峰（camelCase），如 getUserById、orderList
+    - 数据库表名：蛇形命名（snake_case），如 user_order、payment_record
+    - 数据库字段名：蛇形命名，如 created_at、is_deleted
+    - 常量：全大写+下划线，如 MAX_RETRY_COUNT、DEFAULT_PAGE_SIZE
+    - Git分支名：feature/需求号-简述（如 feature/REQ-1234-user-login）、bugfix/BUG号-简述、hotfix/紧急修复描述
+3.2 代码风格：
+    - Java遵循《阿里巴巴Java开发手册》最新版
+    - Python遵循PEP 8规范，使用Black格式化工具
+    - TypeScript遵循ESLint + Prettier配置（团队统一配置文件已发布至npm私有仓库）
+    - 缩进统一使用4个空格（Java/Python）或2个空格（TypeScript）
+    - 单行代码长度不超过120字符
+    - 方法长度不超过80行，超过需拆分
+    - 类的公共方法不超过15个
+3.3 注释规范：
+    - 所有公共类和公共方法必须编写JSDoc/JavaDoc注释
+    - 注释需说明：功能描述、参数说明、返回值说明、异常说明
+    - 复杂业务逻辑处需添加行内注释，解释"为什么"而非"做什么"
+    - 禁止注释掉的大段废弃代码，应直接删除（Git保留历史记录）
+
+四、Git工作流
+-----------
+4.1 分支策略：采用Git Flow简化版
+    - main分支：生产环境代码，仅通过Merge Request合并，合并需2人Code Review通过
+    - develop分支：开发集成分支，日常开发在此分支拉取feature分支
+    - release分支：版本发布分支，从develop拉取，用于版本测试和Bug修复
+    - feature分支：功能开发分支，开发完成后合并回develop
+4.2 Commit规范：遵循Conventional Commits格式
+    - feat: 新功能
+    - fix: Bug修复
+    - docs: 文档更新
+    - refactor: 代码重构
+    - perf: 性能优化
+    - test: 测试相关
+    - chore: 构建/工具链相关
+    - 示例：feat(user): add password reset functionality (REQ-1234)
+4.3 Code Review要求：
+    - 所有代码合并前必须经过至少1名同组高级工程师Review
+    - Reviewer需在24小时内完成Review
+    - Review关注点：代码逻辑正确性、安全性、性能、可读性、测试覆盖率
+    - 单次MR代码变更不超过500行（不含自动生成代码），超过需拆分提交
+
+五、测试规范
+---------
+5.1 测试覆盖率要求：
+    - 核心业务逻辑：单元测试覆盖率不低于80%
+    - 工具类/公共组件：单元测试覆盖率不低于90%
+    - 整体项目：单元测试覆盖率不低于70%
+    - 关键接口：自动化集成测试覆盖率100%
+5.2 测试类型：
+    - 单元测试：使用JUnit 5（Java）、pytest（Python）、Jest（TypeScript）
+    - 集成测试：使用Testcontainers进行容器化集成测试
+    - 接口测试：使用Postman/Newman进行API自动化测试
+    - 性能测试：使用JMeter，核心接口QPS不低于1000，P99延迟不超过200ms
+5.3 测试环境：
+    - DEV环境：开发自测环境，每日自动部署develop分支最新代码
+    - TEST环境：功能测试环境，由QA团队使用，每周二/四部署
+    - STAGING环境：预发布环境，与生产环境配置一致，发布前最终验证
+    - PROD环境：生产环境，仅通过正式发布流程部署
+
+六、发布流程
+---------
+6.1 发布频率：常规版本每两周发布一次（周二发布），紧急修复可随时发布。
+6.2 发布流程：
+    - 发布前：完成STAGING环境验证→QA签署发布确认单→技术负责人审批
+    - 发布中：采用蓝绿部署策略，先切换10%流量→观察30分钟→确认无异常后全量切换
+    - 发布后：监控告警15分钟→确认核心指标正常→通知相关方发布完成
+6.3 回滚机制：发布后如发现严重问题，可在5分钟内回滚至上一版本。回滚决策由值班技术负责人（On-Call）做出，无需额外审批。
+6.4 变更记录：每次发布需在Confluence更新Release Notes，包含：版本号、发布时间、变更内容、已知问题、影响范围。
+
+七、安全规范
+---------
+7.1 代码安全：禁止在代码中硬编码密码、密钥等敏感信息，统一通过配置中心（Nacos）管理。敏感信息使用AES-256加密存储。
+7.2 接口安全：所有对外API必须进行身份认证（JWT）和权限校验（RBAC）。接口请求频率限制：普通用户100次/分钟，VIP用户500次/分钟。
+7.3 数据安全：用户敏感数据（手机号、身份证号、银行卡号）在数据库中加密存储，日志中脱敏展示。数据导出需经数据安全委员会审批。
+7.4 依赖安全：每季度进行一次依赖库安全扫描（使用Snyk），发现高危漏洞需在48小时内修复或升级。

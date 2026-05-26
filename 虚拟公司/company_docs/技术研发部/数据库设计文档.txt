@@ -1,0 +1,160 @@
+星辰科技有限公司 数据库设计文档
+项目：星辰企业云平台（XingCloud Enterprise）
+版本：V2.5 | 更新日期：2026年3月15日
+==========================================
+
+一、项目概述
+--------
+1.1 星辰企业云平台是公司核心产品，为企业客户提供一站式云端办公解决方案，涵盖项目管理、文档协作、即时通讯、审批流程、数据分析等模块。
+1.2 当前系统日活跃用户约15万，日均API调用量约800万次，数据库总数据量约2.8TB。
+1.3 数据库架构采用读写分离 + 分库分表方案，主库负责写操作，从库负责读操作，热点数据通过Redis缓存加速。
+
+二、数据库架构
+------------
+2.1 集群拓扑：
+    - MySQL主集群（xc-master）：3节点组，1主2从，采用MHA高可用方案
+    - MySQL从集群（xc-slave）：5节点组，1主4从，用于报表查询和数据分析
+    - Redis集群：6节点（3主3从），采用Cluster模式
+    - MongoDB集群：3节点副本集，用于存储非结构化数据（日志、文档内容）
+    - Elasticsearch集群：5节点，用于全文检索和日志分析
+2.2 分库分表策略：
+    - 按租户ID（tenant_id）进行分库，共16个库（db_xc_0000 ~ db_xc_0015）
+    - 订单表、操作日志表等大表按时间维度进行分表，按月分表（如 order_202601、order_202602）
+    - 分表中间件：ShardingSphere 5.5
+2.3 读写分离配置：
+    - 写操作路由至主库，读操作路由至从库（权重轮询）
+    - 强一致性读需求场景（如支付确认）使用 @Master 注解强制走主库
+    - 主从延迟监控：正常延迟不超过500ms，超过1秒触发告警
+
+三、核心表结构设计
+----------------
+3.1 用户表（t_user）
+    - id: BIGINT, 主键, 雪花算法生成
+    - tenant_id: BIGINT, 租户ID, 索引
+    - username: VARCHAR(64), 用户名, 唯一索引(tenant_id, username)
+    - password_hash: VARCHAR(256), 密码哈希（bcrypt, cost=12）
+    - email: VARCHAR(128), 邮箱
+    - phone: VARCHAR(32), 手机号（AES加密存储）
+    - real_name: VARCHAR(64), 真实姓名
+    - department_id: BIGINT, 部门ID, 索引
+    - role_id: BIGINT, 角色ID
+    - status: TINYINT, 状态（0-禁用, 1-正常, 2-锁定）
+    - last_login_at: DATETIME, 最后登录时间
+    - last_login_ip: VARCHAR(45), 最后登录IP
+    - created_at: DATETIME, 创建时间
+    - updated_at: DATETIME, 更新时间
+    - is_deleted: TINYINT, 软删除标记（0-未删除, 1-已删除）
+    - 索引：idx_tenant_dept(tenant_id, department_id), idx_phone(phone), idx_email(email)
+
+3.2 项目表（t_project）
+    - id: BIGINT, 主键
+    - tenant_id: BIGINT, 租户ID
+    - name: VARCHAR(128), 项目名称
+    - description: TEXT, 项目描述
+    - owner_id: BIGINT, 项目负责人ID
+    - department_id: BIGINT, 所属部门ID
+    - status: TINYINT, 状态（0-草稿, 1-进行中, 2-已完成, 3-已归档）
+    - priority: TINYINT, 优先级（1-低, 2-中, 3-高, 4-紧急）
+    - start_date: DATE, 开始日期
+    - end_date: DATE, 结束日期
+    - budget: DECIMAL(15,2), 项目预算
+    - progress: TINYINT, 进度百分比（0-100）
+    - created_at: DATETIME
+    - updated_at: DATETIME
+    - is_deleted: TINYINT
+    - 索引：idx_tenant_status(tenant_id, status), idx_owner(owner_id)
+
+3.3 订单表（t_order）—— 按月分表
+    - id: BIGINT, 主键
+    - tenant_id: BIGINT, 租户ID
+    - order_no: VARCHAR(32), 订单编号（格式：XC+年月日+8位序列号）
+    - user_id: BIGINT, 下单用户ID
+    - product_id: BIGINT, 产品ID
+    - product_name: VARCHAR(128), 产品名称（冗余，避免关联查询）
+    - amount: DECIMAL(15,2), 订单金额
+    - discount_amount: DECIMAL(15,2), 优惠金额
+    - pay_amount: DECIMAL(15,2), 实付金额
+    - pay_method: TINYINT, 支付方式（1-支付宝, 2-微信, 3-银行转账, 4-余额支付）
+    - pay_status: TINYINT, 支付状态（0-待支付, 1-已支付, 2-已退款, 3-支付失败）
+    - pay_time: DATETIME, 支付时间
+    - created_at: DATETIME
+    - updated_at: DATETIME
+    - 索引：idx_tenant_order(tenant_id, order_no), idx_user(user_id), idx_pay_status(pay_status)
+
+3.4 操作日志表（t_operation_log）—— 按月分表
+    - id: BIGINT, 主键
+    - tenant_id: BIGINT
+    - user_id: BIGINT, 操作人ID
+    - module: VARCHAR(32), 操作模块（如 project/document/approval）
+    - action: VARCHAR(64), 操作类型（如 create/update/delete/export）
+    - target_type: VARCHAR(32), 操作对象类型
+    - target_id: BIGINT, 操作对象ID
+    - detail: JSON, 操作详情（变更前后的数据快照）
+    - ip: VARCHAR(45), 操作IP
+    - user_agent: VARCHAR(256), 用户代理
+    - duration_ms: INT, 操作耗时（毫秒）
+    - created_at: DATETIME
+    - 索引：idx_tenant_user(tenant_id, user_id), idx_module_action(module, action), idx_created_at(created_at)
+
+四、数据字典与枚举值
+-----------------
+4.1 用户状态枚举（user_status）：
+    - 0: DISABLED（已禁用）—— 账号被管理员手动禁用
+    - 1: ACTIVE（正常）—— 正常使用状态
+    - 2: LOCKED（已锁定）—— 连续5次密码错误自动锁定，30分钟后自动解锁
+    - 3: EXPIRED（已过期）—— 账号有效期已过，需续期
+
+4.2 项目优先级枚举（project_priority）：
+    - 1: LOW（低优先级）—— 可延后处理
+    - 2: MEDIUM（中优先级）—— 正常排期
+    - 3: HIGH（高优先级）—— 优先处理
+    - 4: URGENT（紧急）—— 立即处理，需协调跨部门资源
+
+4.3 支付状态枚举（pay_status）：
+    - 0: PENDING（待支付）—— 订单已创建，等待支付
+    - 1: PAID（已支付）—— 支付成功
+    - 2: REFUNDED（已退款）—— 全额退款
+    - 3: PARTIAL_REFUNDED（部分退款）—— 部分退款
+    - 4: FAILED（支付失败）—— 支付过程中出错
+    - 5: CLOSED（已关闭）—— 超时未支付自动关闭（30分钟超时）
+
+五、性能优化策略
+-------------
+5.1 索引优化：
+    - 所有WHERE条件字段均建立索引
+    - 联合索引遵循最左前缀原则
+    - 单表索引数量不超过5个，避免影响写入性能
+    - 定期分析慢查询日志（slow_query_log），对执行时间超过500ms的SQL进行优化
+5.2 缓存策略：
+    - 热点数据（用户信息、系统配置、字典数据）缓存至Redis，TTL为30分钟
+    - 缓存更新策略：Cache-Aside Pattern，写操作先更新数据库再删除缓存
+    - 防止缓存穿透：对不存在的Key缓存空值（TTL=5分钟）+ 布隆过滤器
+    - 防止缓存雪崩：Key的TTL添加随机偏移（±10%）
+5.3 SQL规范：
+    - 禁止使用 SELECT *，必须明确指定字段列表
+    - 单次查询返回数据不超过1000条，超过需使用分页
+    - 禁止在WHERE子句中对索引字段使用函数
+    - 大表关联查询禁止超过3张表，复杂查询拆分为多次简单查询
+    - 批量操作使用批量INSERT（单次不超过500条）
+
+六、数据备份与恢复
+----------------
+6.1 备份策略：
+    - 全量备份：每周日凌晨2:00执行，保留4周
+    - 增量备份：每日凌晨3:00执行binlog备份，保留7天
+    - 异地备份：每日增量备份同步至北京机房（跨地域容灾）
+    - 备份存储：使用阿里云OSS归档存储，月成本约3200元
+6.2 恢复演练：
+    - 每季度进行一次全量恢复演练（在隔离环境中执行）
+    - 恢复RTO目标：核心业务不超过30分钟，非核心业务不超过4小时
+    - 恢复RPO目标：核心业务数据零丢失，非核心业务数据丢失不超过1小时
+
+七、数据迁移记录
+-------------
+7.1 V2.0→V2.5迁移（2026年2月执行）：
+    - 新增t_project_member表（项目成员关联表），支持项目权限精细化管理
+    - t_user表新增字段：avatar_url（头像URL）、locale（语言偏好）、timezone（时区）
+    - t_order表新增字段：refund_reason（退款原因）、refund_time（退款时间）
+    - 操作日志表分表策略从按季度分表调整为按月分表
+    - 迁移数据量：约1.2亿行，耗时6小时（在业务低峰期执行）
+    - 迁移验证：抽样比对1000条记录，数据一致性100%
